@@ -12,9 +12,8 @@ defmodule Mutare.Oban.Enqueue do
       schedule_in: _            ->  (dropped)          runs now, not later — is the delay asserted?
       scheduled_at: _           ->  (dropped)          runs now, not later
 
-  Each is a single mutant, delivered in place by Mutare's selector, and compile-safe by
-  construction (dropping a keyword pair or substituting the literal `1` always yields a legal
-  keyword list — even the empty `[]`, a valid second argument to `new/2`).
+  Mutare's selector delivers each mutant in place. Dropping a keyword pair or substituting the
+  literal `1` preserves the keyword list, including `[]` when the last pair is dropped.
 
   Each mutant is a `Mutare.Mutator.Mutation` tagged with the option it changes as its ignore
   variant — so `# mutare:ignore[oban_enqueue:unique]` suppresses just the dedup drop on that
@@ -23,14 +22,11 @@ defmodule Mutare.Oban.Enqueue do
 
   ## How it matches
 
-  It matches the **`new/N` call** (not the keyword list — Mutare traverses trailing keyword
-  options as individual call arguments, never passing the list as a single node), resolving it
-  through `Mutare.Calls.resolved_call/1` so the direct, aliased, and piped
-  (`args |> MyWorker.new(opts)`) forms all match, and rebuilds the call with the mutated options
-  in the form used in the source. It applies to **any** module's `new` whose options include one of
-  the keys it mutates (`max_attempts`, `unique`, `schedule_in`, `scheduled_at`) — Oban-distinctive
-  enough that a false positive is unlikely, and would at worst rebuild an equivalent call
-  elsewhere, never miscompile.
+  `Mutare.Calls.resolved_call/1` resolves direct, aliased, and piped `new/2` calls. This mutator
+  recognizes `Oban.Job.new/2` directly. For worker calls, it checks that the callee exports a
+  `new/2` function and declares `Oban.Worker` or `Oban.Pro.Worker` in its compiled module
+  attributes. The worker must be loadable in the Mutare process. Mutare normally compiles the
+  current project before scanning its source.
 
   This intentionally covers only the **dynamic** `new/2` options. Static config in the
   `use Oban.Worker` line is compile-time and unreachable — see `Mutare.Oban`.
@@ -42,8 +38,7 @@ defmodule Mutare.Oban.Enqueue do
   alias Mutare.Calls
   alias Mutare.Mutator.Mutation
 
-  # The options this mutator acts on; also the witnesses that a `new/N` call is (probably) an
-  # Oban enqueue. `unique`/`schedule_in`/`scheduled_at` are dropped; `max_attempts` is capped.
+  @job_module_key Calls.module_key(Oban.Job)
   @relevant ~w(max_attempts unique schedule_in scheduled_at)a
   @dropped ~w(unique schedule_in scheduled_at)a
 
@@ -60,26 +55,44 @@ defmodule Mutare.Oban.Enqueue do
   @impl Mutare.Mutator
   def mutate(node) do
     case Calls.resolved_call(node) do
-      {_module, :new, args, rebuild} -> mutate_new(args, rebuild)
-      _other -> :skip
+      {module, :new, [args, opts], rebuild} when is_list(opts) ->
+        mutate_new(module, args, opts, rebuild)
+
+      _other ->
+        :skip
     end
   end
 
-  # Find the (last) keyword-list argument carrying an Oban option, mutate it, and rebuild the
-  # call around each mutant. A piped `args |> new(opts)` arrives as the direct `new(args, opts)`
-  # (Mutare desugars the stage before offering it), so both spellings are one case. Each mutant
-  # is tagged with the attacked key (its ignore variant) and a survivor note.
-  defp mutate_new(args, rebuild) do
-    with {index, opts} <- find_opts(args),
-         [_ | _] = mutations <- opts_mutations(opts) do
+  defp mutate_new(module, args, opts, rebuild) do
+    with true <- keyword?(opts),
+         [_ | _] = mutations <- opts_mutations(opts),
+         true <- job_builder?(module) do
       for {key, mutated} <- mutations do
-        Mutation.new(rebuild.(:new, List.replace_at(args, index, mutated)),
+        Mutation.new(rebuild.(:new, [args, mutated]),
           variant: key,
           note: note(key)
         )
       end
     else
-      _no_opts_or_no_mutations -> :skip
+      _ -> :skip
+    end
+  end
+
+  defp job_builder?(@job_module_key), do: true
+
+  defp job_builder?(path) when is_list(path) do
+    # A receiver such as `__MODULE__.Worker` can still contain AST in its alias path.
+    Enum.all?(path, &is_atom/1) and job_builder?(Module.concat(path))
+  end
+
+  defp job_builder?(module) when is_atom(module) do
+    if Code.ensure_loaded?(module) and function_exported?(module, :new, 2) do
+      behaviours =
+        module.module_info(:attributes) |> Keyword.get_values(:behaviour) |> List.flatten()
+
+      Enum.any?(Mutare.Oban.worker_behaviours(), &(&1 in behaviours))
+    else
+      false
     end
   end
 
@@ -89,20 +102,6 @@ defmodule Mutare.Oban.Enqueue do
   defp note(:unique), do: "unique dropped — no test catches the duplicate job"
   defp note(:schedule_in), do: "schedule_in dropped — no test asserts the delay"
   defp note(:scheduled_at), do: "scheduled_at dropped — no test asserts the scheduled time"
-
-  defp find_opts(args) do
-    args
-    |> Enum.with_index()
-    |> Enum.reverse()
-    |> Enum.find_value(fn {arg, index} ->
-      if oban_opts?(arg), do: {index, arg}
-    end)
-  end
-
-  defp oban_opts?(opts) when is_list(opts),
-    do: keyword?(opts) and Enum.any?(@relevant, &has_key?(opts, &1))
-
-  defp oban_opts?(_node), do: false
 
   # Each mutation as a `{attacked_key, mutated_opts}` pair, so the caller can tag the rebuilt
   # call with the key it attacks.

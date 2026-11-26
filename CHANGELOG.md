@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `Mutare.Oban.Enqueue` mutates only `Oban.Job.new/2` calls and `new/2` calls on modules that
+  implement `Oban.Worker` or `Oban.Pro.Worker`. It previously mutated any `new` call whose
+  options included `max_attempts`, `unique`, `schedule_in`, or `scheduled_at`.
+- Workers must be loadable when Mutare scans the source. `mix mutare` compiles the current
+  project first, except under `--no-expand-uses` or for a target outside the current project.
+- Calls through `alias __MODULE__` (such as `Worker.new(args, schedule_in: 60)` inside the
+  worker itself) are no longer mutated.
+
+### Fixed
+
+- Enqueue mutations no longer target unrelated `new` functions or macros, whose mutants could
+  fail to compile.
+
 ## [0.2.1] - 2026-10-03
 
 ### Changed

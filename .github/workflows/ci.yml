@@ -98,10 +98,8 @@ jobs:
       - run: mix compile --warnings-as-errors
       - run: mix test
 
-  # Oban's only role in the plugin is `use Oban.Worker` expansion in the test
-  # sources (the mutators name `Oban.Worker` as an atom, never call into Oban),
-  # so one job at the declared minimum guards the version floor; the matrix
-  # above already runs the locked (latest) Oban.
+  # Test `use Oban.Worker` expansion and compiled-worker reflection at the
+  # declared version floor. The matrix above runs the locked Oban version.
   oban:
     name: test (Oban 2.17, minimum)
     runs-on: ubuntu-24.04

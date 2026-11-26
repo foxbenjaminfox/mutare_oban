@@ -45,11 +45,8 @@ defmodule Mutare.Oban.MixProject do
       # mutants of every behaviour callback — `WorkerReturn`'s whole `:ok` case — before
       # core exempted callbacks.
       {:mutare, "~> 0.5.0"},
-      # Oban is *not* a runtime dependency of the plugin: the mutators only ever name
-      # `Oban.Worker` as a compile-time atom (a behaviour key), never call into Oban. It is
-      # needed in `:test` only because the test sources contain `use Oban.Worker`, which
-      # Mutare's `use`-expansion expands in-process to surface `@behaviour Oban.Worker`. At
-      # a real target site, the user's own project supplies Oban on the code path.
+      # The target project supplies Oban at runtime. The tests use Oban for `use` expansion
+      # and for compiled worker fixtures whose behaviours Enqueue can inspect.
       # The requirement is env-overridable so CI can pin the declared minimum line
       # (see ci.yml); local runs fall back to the locked (latest) Oban.
       {:oban, System.get_env("OBAN_REQUIREMENT", "~> 2.17"), only: :test},

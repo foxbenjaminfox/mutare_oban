@@ -3,7 +3,29 @@ defmodule Mutare.Oban.EnqueueTest do
 
   import Mutare.Test
 
+  defmodule Worker do
+    use Oban.Worker
+
+    @impl Oban.Worker
+    def perform(_job), do: :ok
+  end
+
+  defmodule OtherConstructor do
+    def new(args, opts), do: {args, opts}
+  end
+
+  defmodule ConstructorMacro do
+    defmacro new(_args, opts) do
+      if Keyword.fetch!(opts, :max_attempts) < 2 do
+        raise ArgumentError, "max_attempts must be at least 2"
+      end
+
+      quote do: :ok
+    end
+  end
+
   @mutators [Mutare.Oban.Enqueue]
+  @worker inspect(Worker)
 
   defp enqueue(src), do: diffs_for(src, @mutators, :oban_enqueue)
   defp mutateds(src), do: enqueue(src) |> Enum.map(fn {_original, mutated} -> mutated end)
@@ -21,9 +43,7 @@ defmodule Mutare.Oban.EnqueueTest do
   test "caps max_attempts to 1, drops unique and schedule_in" do
     muts =
       mutateds(
-        jobs(
-          "MyApp.Worker.new(%{id: id}, max_attempts: 5, unique: [period: 60], schedule_in: 30)"
-        )
+        jobs("#{@worker}.new(%{id: id}, max_attempts: 5, unique: [period: 60], schedule_in: 30)")
       )
 
     assert Enum.any?(muts, &(&1 =~ "max_attempts: 1"))
@@ -33,7 +53,7 @@ defmodule Mutare.Oban.EnqueueTest do
   end
 
   test "drops scheduled_at" do
-    muts = mutateds(jobs("MyApp.Worker.new(%{}, scheduled_at: at, max_attempts: 1)"))
+    muts = mutateds(jobs("#{@worker}.new(%{}, scheduled_at: at, max_attempts: 1)"))
 
     # max_attempts is already 1 (no-op, skipped), so the only mutation is dropping scheduled_at:
     # the rebuilt call keeps max_attempts but no longer mentions scheduled_at.
@@ -43,19 +63,19 @@ defmodule Mutare.Oban.EnqueueTest do
   end
 
   test "does not cap max_attempts when it is already 1 (equivalent no-op avoided)" do
-    muts = mutateds(jobs("MyApp.Worker.new(%{}, max_attempts: 1)"))
+    muts = mutateds(jobs("#{@worker}.new(%{}, max_attempts: 1)"))
     assert muts == []
   end
 
   test "dropping the only option leaves a valid empty keyword list" do
-    src = jobs("MyApp.Worker.new(%{id: id}, unique: [period: 60])")
+    src = jobs("#{@worker}.new(%{id: id}, unique: [period: 60])")
 
-    assert mutateds(src) == ["MyApp.Worker.new(%{id: id}, [])"]
+    assert mutateds(src) == ["#{@worker}.new(%{id: id}, [])"]
     assert_metamutant_compiles(src, @mutators)
   end
 
   test "matches the piped form (args |> Worker.new(opts))" do
-    src = jobs("%{id: id} |> MyApp.Worker.new(max_attempts: 5, schedule_in: 30)")
+    src = jobs("%{id: id} |> #{@worker}.new(max_attempts: 5, schedule_in: 30)")
     muts = mutateds(src)
 
     assert Enum.any?(muts, &(&1 =~ "max_attempts: 1"))
@@ -67,7 +87,7 @@ defmodule Mutare.Oban.EnqueueTest do
   test "matches an aliased worker module and keeps the written form" do
     src = """
     defmodule MyApp.Jobs do
-      alias MyApp.Worker
+      alias #{@worker}
       def schedule(id), do: Worker.new(%{id: id}, schedule_in: 60)
     end
     """
@@ -75,17 +95,31 @@ defmodule Mutare.Oban.EnqueueTest do
     assert mutateds(src) == ["Worker.new(%{id: id}, [])"]
   end
 
-  test "does not fire on a non-worker new/2 without an Oban-distinctive option" do
-    assert enqueue(jobs("MyApp.Changeset.new(%{id: id}, validate: true, on_error: :raise)")) ==
-             []
+  test "matches Oban.Job.new/2 directly" do
+    src = jobs("Oban.Job.new(%{id: id}, worker: #{@worker}, schedule_in: 60)")
+
+    assert mutateds(src) == ["Oban.Job.new(%{id: id}, worker: #{@worker})"]
   end
 
-  test "matching is by witness option key, not by the callee module (documented heuristic)" do
-    # The moduledoc: any module's `new` whose options carry one of the mutated keys is
-    # matched — the callee's behaviours are not visible at the call site, and the keys are
-    # Oban-distinctive enough that a false positive at worst rebuilds an equivalent call.
-    assert mutateds(jobs("NotAWorker.new(%{}, max_attempts: 5)")) ==
-             ["NotAWorker.new(%{}, max_attempts: 1)"]
+  test "skips non-worker constructors and modules unavailable to Mutare" do
+    assert enqueue(jobs("#{inspect(OtherConstructor)}.new(%{id: id}, max_attempts: 5)")) == []
+    assert enqueue(jobs("MyApp.UnavailableWorker.new(%{id: id}, max_attempts: 5)")) == []
+    assert enqueue(jobs("__MODULE__.UnavailableWorker.new(%{id: id}, max_attempts: 5)")) == []
+  end
+
+  test "skips unrelated constructor macros whose options are checked at compile time" do
+    macro_module = inspect(ConstructorMacro)
+
+    src = """
+    defmodule MyApp.Jobs do
+      require #{macro_module}
+
+      def schedule(id), do: #{macro_module}.new(%{id: id}, max_attempts: 3)
+    end
+    """
+
+    assert enqueue(src) == []
+    assert_metamutant_compiles(src, @mutators)
   end
 
   test "does not fire on a keyword list with no Oban-distinctive key" do
@@ -99,7 +133,7 @@ defmodule Mutare.Oban.EnqueueTest do
   end
 
   test "leaves a non-literal max_attempts alone" do
-    muts = mutateds(jobs("MyApp.Worker.new(%{}, max_attempts: @retries, unique: [period: 60])"))
+    muts = mutateds(jobs("#{@worker}.new(%{}, max_attempts: @retries, unique: [period: 60])"))
 
     # @retries can't be proven ≠ 1, so only the unique drop fires.
     assert length(muts) == 1
@@ -108,7 +142,7 @@ defmodule Mutare.Oban.EnqueueTest do
 
   test "every mutant compiles" do
     src =
-      jobs("MyApp.Worker.new(%{id: id}, max_attempts: 5, unique: [period: 60], schedule_in: 30)")
+      jobs("#{@worker}.new(%{id: id}, max_attempts: 5, unique: [period: 60], schedule_in: 30)")
 
     assert_metamutant_compiles(src, @mutators)
   end
@@ -120,7 +154,7 @@ defmodule Mutare.Oban.EnqueueTest do
     end
 
     test "each mutant is tagged with the option it attacks and carries a survivor note" do
-      src = jobs("MyApp.Worker.new(%{id: id}, max_attempts: 5, unique: [period: 60])")
+      src = jobs("#{@worker}.new(%{id: id}, max_attempts: 5, unique: [period: 60])")
       result = Mutare.transform_string(src, mutators: @mutators)
 
       by_variant = Map.new(result.mutants, &{&1.variant, &1})
@@ -135,7 +169,7 @@ defmodule Mutare.Oban.EnqueueTest do
     end
 
     test "schedule_in and scheduled_at mutants carry their option labels and notes" do
-      src = jobs("MyApp.Worker.new(%{id: id}, schedule_in: 30, scheduled_at: any)")
+      src = jobs("#{@worker}.new(%{id: id}, schedule_in: 30, scheduled_at: any)")
       result = Mutare.transform_string(src, mutators: @mutators)
 
       by_variant = Map.new(result.mutants, &{&1.variant, &1})
@@ -150,7 +184,7 @@ defmodule Mutare.Oban.EnqueueTest do
     test "[oban_enqueue:unique] suppresses only the dedup drop" do
       src =
         jobs(
-          "MyApp.Worker.new(%{id: id}, max_attempts: 5, unique: [period: 60]) " <>
+          "#{@worker}.new(%{id: id}, max_attempts: 5, unique: [period: 60]) " <>
             "# mutare:ignore[oban_enqueue:unique]"
         )
 

@@ -33,8 +33,7 @@ def deps do
 end
 ```
 
-(Oban itself is **not** a dependency of this plugin — it only ever names `Oban.Worker` as a
-compile-time atom. Your own project already supplies Oban.)
+Your project supplies Oban. The plugin uses it as a test dependency for its own worker fixtures.
 
 ## Enable
 
@@ -86,7 +85,9 @@ branch tails of a `case`/`cond`/`if`/`with` in tail position as well as the clau
 
 ### `Mutare.Oban.Enqueue` — enqueue-option mutations
 
-Matches a `MyWorker.new(args, opts)` call (direct, aliased, or piped) and rewrites its options:
+Matches `Oban.Job.new/2` and `new/2` functions on loadable modules that declare `Oban.Worker`
+or `Oban.Pro.Worker`. Calls can be direct, aliased, or piped. Mutare normally compiles the
+current project before scanning, making its workers available for the behaviour check.
 
 | original                  | mutant            | what a survivor means          |
 | ------------------------- | ----------------- | ------------------------------ |
