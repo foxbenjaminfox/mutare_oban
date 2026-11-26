@@ -7,13 +7,15 @@ defmodule Mutare.Oban.Enqueue do
 
   ## The mutations
 
-      max_attempts: n  (n ≠ 1)  ->  max_attempts: 1   no retries — is the retry asserted?
-      unique: [...]             ->  (dropped)          dedup removed — is the dupe caught?
-      schedule_in: _            ->  (dropped)          runs now, not later — is the delay asserted?
-      scheduled_at: _           ->  (dropped)          runs now, not later
+      max_attempts: n  (n ≠ 1)  ->  max_attempts: 1
+      unique: _                 ->  (dropped)
+      schedule_in: _            ->  (dropped)
+      scheduled_at: _           ->  (dropped)
 
   Mutare's selector delivers each mutant in place. Dropping a keyword pair or substituting the
   literal `1` preserves the keyword list, including `[]` when the last pair is dropped.
+  Dropping `unique` can restore a worker's default uniqueness settings. Dropping one scheduling
+  option can leave the other in effect.
 
   Each mutant is a `Mutare.Mutator.Mutation` tagged with the option it changes as its ignore
   variant — so `# mutare:ignore[oban_enqueue:unique]` suppresses just the dedup drop on that
@@ -91,12 +93,15 @@ defmodule Mutare.Oban.Enqueue do
     end
   end
 
-  # The guidance shown next to a surviving mutant in the report: what the weakened policy
-  # means, phrased as the assertion the suite is missing.
-  defp note(:max_attempts), do: "max_attempts capped to 1 — no test asserts the retry"
-  defp note(:unique), do: "unique dropped — no test catches the duplicate job"
-  defp note(:schedule_in), do: "schedule_in dropped — no test asserts the delay"
-  defp note(:scheduled_at), do: "scheduled_at dropped — no test asserts the scheduled time"
+  defp note(:max_attempts),
+    do: "max_attempts set to 1. Assert the attempt limit or retry behaviour."
+
+  defp note(:unique),
+    do:
+      "unique override removed. Assert the effective uniqueness settings or whether Oban inserts a duplicate."
+
+  defp note(key) when key in [:schedule_in, :scheduled_at],
+    do: "#{key} option removed. Assert the job's scheduled time."
 
   # Each mutation as a `{attacked_key, mutated_opts}` pair, so the caller can tag the rebuilt
   # call with the key it attacks.
@@ -105,7 +110,6 @@ defmodule Mutare.Oban.Enqueue do
     drops ++ cap_attempts(opts)
   end
 
-  # Remove the `key: value` pair — the option is no longer applied.
   defp drop(opts, key), do: Enum.reject(opts, &(pair_key(&1) == key))
 
   # `max_attempts: n` -> `max_attempts: 1`, unless already 1 (an equivalent no-op). A non-literal

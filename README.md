@@ -90,15 +90,15 @@ or `Oban.Pro.Worker`. Calls can be direct, aliased, or piped, and the options ca
 as bare keywords or as a bracketed keyword list. Mutare normally compiles the current project
 before scanning, making its workers available for the behaviour check.
 
-| original                  | mutant            | what a survivor means          |
-| ------------------------- | ----------------- | ------------------------------ |
-| `max_attempts: n` (n ≠ 1) | `max_attempts: 1` | no retries — is the retry asserted? |
-| `unique: [...]`           | *(dropped)*       | dedup removed — is the dupe caught? |
-| `schedule_in: _`          | *(dropped)*       | runs now, not later — is the delay asserted? |
-| `scheduled_at: _`         | *(dropped)*       |                                |
+| original                  | mutant            | what to assert                                           |
+| ------------------------- | ----------------- | -------------------------------------------------------- |
+| `max_attempts: n` (n ≠ 1) | `max_attempts: 1` | the attempt limit or retry behaviour                     |
+| `unique: _`               | *(dropped)*       | effective uniqueness or whether Oban inserts a duplicate |
+| `schedule_in: _`          | *(dropped)*       | the job's scheduled time                                 |
+| `scheduled_at: _`         | *(dropped)*       | the job's scheduled time                                 |
 
-In `mix mutare`'s output, each mutant includes a report note describing an assertion that
-could detect the changed behaviour.
+Each mutant's report note suggests an assertion. Removing `unique` can restore worker defaults,
+and removing one scheduling option can leave the other in effect.
 
 ## Ignoring one kind of mutant
 
@@ -163,7 +163,7 @@ Two things are not runtime positions Mutare can splice a selector into, so they 
 
 ```
 mix deps.get
-mix test          # unit (diffs) + a live semantic check that a mutant actually changes perform/1
+mix test          # mutation diffs and live checks against worker returns and job changesets
 mix check         # format + credo + dialyzer
 ```
 

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project first, except under `--no-expand-uses` or for a target outside the current project.
 - Calls through `alias __MODULE__` (such as `Worker.new(args, schedule_in: 60)` inside the
   worker itself) are no longer mutated.
+- Enqueue report notes name the option change and suggest what to assert on the resulting job.
 
 ### Fixed
 
