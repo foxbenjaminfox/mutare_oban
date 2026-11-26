@@ -86,8 +86,9 @@ branch tails of a `case`/`cond`/`if`/`with` in tail position as well as the clau
 ### `Mutare.Oban.Enqueue` — enqueue-option mutations
 
 Matches `Oban.Job.new/2` and `new/2` functions on loadable modules that declare `Oban.Worker`
-or `Oban.Pro.Worker`. Calls can be direct, aliased, or piped. Mutare normally compiles the
-current project before scanning, making its workers available for the behaviour check.
+or `Oban.Pro.Worker`. Calls can be direct, aliased, or piped, and the options can be written
+as bare keywords or as a bracketed keyword list. Mutare normally compiles the current project
+before scanning, making its workers available for the behaviour check.
 
 | original                  | mutant            | what a survivor means          |
 | ------------------------- | ----------------- | ------------------------------ |

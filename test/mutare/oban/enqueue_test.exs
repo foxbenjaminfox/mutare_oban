@@ -68,10 +68,12 @@ defmodule Mutare.Oban.EnqueueTest do
   end
 
   test "dropping the only option leaves a valid empty keyword list" do
-    src = jobs("#{@worker}.new(%{id: id}, unique: [period: 60])")
+    for options <- ["unique: [period: 60]", "[unique: [period: 60]]"] do
+      src = jobs("#{@worker}.new(%{id: id}, #{options})")
 
-    assert mutateds(src) == ["#{@worker}.new(%{id: id}, [])"]
-    assert_metamutant_compiles(src, @mutators)
+      assert mutateds(src) == ["#{@worker}.new(%{id: id}, [])"]
+      assert_metamutant_compiles(src, @mutators)
+    end
   end
 
   test "matches the piped form (args |> Worker.new(opts))" do
@@ -82,6 +84,21 @@ defmodule Mutare.Oban.EnqueueTest do
     assert Enum.any?(muts, &(not (&1 =~ "schedule_in")))
     assert length(muts) == 2
     assert_metamutant_compiles(src, @mutators)
+  end
+
+  test "bracketed options match bare keywords in direct and piped calls" do
+    options = "max_attempts: 5, schedule_in: 30"
+
+    for call <- ["#{@worker}.new(%{id: id}, ", "%{id: id} |> #{@worker}.new("] do
+      bare = jobs("#{call}#{options})")
+      bracketed = jobs("#{call}[#{options}])")
+
+      bare_mutants = mutateds(bare)
+      assert [_, _] = bare_mutants
+      assert mutateds(bracketed) == bare_mutants
+
+      assert_metamutant_compiles(bracketed, @mutators)
+    end
   end
 
   test "matches an aliased worker module and keeps the written form" do

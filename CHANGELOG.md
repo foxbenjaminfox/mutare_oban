@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Enqueue mutations no longer target unrelated `new` functions or macros, whose mutants could
   fail to compile.
+- Enqueue mutations recognize bracketed keyword options (`new(args, [schedule_in: 60])`),
+  which were previously skipped.
 
 ## [0.2.1] - 2026-10-03
 

@@ -28,8 +28,8 @@ defmodule Mutare.Oban.Enqueue do
   attributes. The worker must be loadable in the Mutare process. Mutare normally compiles the
   current project before scanning its source.
 
-  This intentionally covers only the **dynamic** `new/2` options. Static config in the
-  `use Oban.Worker` line is compile-time and unreachable — see `Mutare.Oban`.
+  The second argument must be a literal keyword list. Both `new(args, schedule_in: 60)` and
+  `new(args, [schedule_in: 60])` match.
   """
 
   @behaviour Mutare.Mutator
@@ -54,21 +54,13 @@ defmodule Mutare.Oban.Enqueue do
 
   @impl Mutare.Mutator
   def mutate(node) do
-    case Calls.resolved_call(node) do
-      {module, :new, [args, opts], rebuild} when is_list(opts) ->
-        mutate_new(module, args, opts, rebuild)
-
-      _other ->
-        :skip
-    end
-  end
-
-  defp mutate_new(module, args, opts, rebuild) do
-    with true <- keyword?(opts),
+    with {module, :new, [args, options_node], rebuild} <- Calls.resolved_call(node),
+         opts when is_list(opts) <- AST.unwrap_literal(options_node),
+         true <- keyword?(opts),
          [_ | _] = mutations <- opts_mutations(opts),
          true <- job_builder?(module) do
       for {key, mutated} <- mutations do
-        Mutation.new(rebuild.(:new, [args, mutated]),
+        Mutation.new(rebuild.(:new, [args, replace_options(options_node, mutated)]),
           variant: key,
           note: note(key)
         )
@@ -77,6 +69,9 @@ defmodule Mutare.Oban.Enqueue do
       _ -> :skip
     end
   end
+
+  defp replace_options({:__block__, meta, [_original]}, opts), do: {:__block__, meta, [opts]}
+  defp replace_options(_original, opts), do: opts
 
   defp job_builder?(@job_module_key), do: true
 
