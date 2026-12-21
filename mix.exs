@@ -1,7 +1,7 @@
 defmodule Mutare.Oban.MixProject do
   use Mix.Project
 
-  @version "0.2.1"
+  @version "0.3.0"
   @source_url "https://github.com/foxbenjaminfox/mutare_oban"
 
   def project do
@@ -44,7 +44,7 @@ defmodule Mutare.Oban.MixProject do
       # 0.1.1 at least: 0.1.0's unit-return classification silenced the `:ok` return
       # mutants of every behaviour callback — `WorkerReturn`'s whole `:ok` case — before
       # core exempted callbacks.
-      {:mutare, "~> 0.5.0"},
+      {:mutare, "~> 0.6.0"},
       # The target project supplies Oban at runtime. The tests use Oban for `use` expansion
       # and for compiled worker fixtures whose behaviours Enqueue can inspect.
       # The requirement is env-overridable so CI can pin the declared minimum line
